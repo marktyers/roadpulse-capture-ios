@@ -1,16 +1,15 @@
 import SwiftUI
 
 struct GraphView: View {
-    var samples: [Double]
     
-    // 🔒 Fixed scale
-    let maxAmplitude: Double = 0.5
+    var samples: [Double]
+    var maxAmplitude: Double
     
     var body: some View {
         GeometryReader { geo in
             ZStack {
                 
-                // ZERO LINE
+                // Zero line
                 Path { path in
                     let y = geo.size.height / 2
                     path.move(to: CGPoint(x: 0, y: y))
@@ -18,7 +17,7 @@ struct GraphView: View {
                 }
                 .stroke(Color.gray.opacity(0.5), lineWidth: 1)
                 
-                // SIGNAL
+                // Signal
                 Path { path in
                     guard samples.count > 1 else { return }
                     
@@ -26,7 +25,6 @@ struct GraphView: View {
                     let height = geo.size.height
                     
                     for i in samples.indices {
-                        
                         let x = CGFloat(i) / CGFloat(samples.count - 1) * width
                         
                         let clamped = max(-maxAmplitude, min(maxAmplitude, samples[i]))

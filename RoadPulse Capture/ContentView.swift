@@ -1,6 +1,3 @@
-
-// ContentView.swift
-
 import SwiftUI
 
 struct ContentView: View {
@@ -62,7 +59,6 @@ struct ContentView: View {
             LogConfig.isEnabled = settings.debugLoggingEnabled
         }
         
-        // ✅ iOS 17 compliant
         .onChange(of: settings.debugLoggingEnabled) { _, newValue in
             LogConfig.isEnabled = newValue
         }
@@ -92,6 +88,7 @@ struct ContentView: View {
             
             Spacer()
             
+            // ▶️ ⏸ Recording
             Button {
                 motion.isRecording.toggle()
             } label: {
@@ -100,6 +97,7 @@ struct ContentView: View {
                     .foregroundColor(motion.isRecording ? .red : .green)
             }
             
+            // 📤 Share
             Button {
                 handleExport()
             } label: {
@@ -110,6 +108,7 @@ struct ContentView: View {
             }
             .disabled(!hasExportData)
             
+            // ⚙️ Settings
             Button {
                 showSettings = true
             } label: {
@@ -139,14 +138,40 @@ struct ContentView: View {
     }
     
     private var graphView: some View {
-        GraphView(samples: motion.latestSamples)
-            .frame(height: 200)
+        GraphView(
+            samples: motion.latestSamples,
+            maxAmplitude: settings.graphMaxAmplitude
+        )
+        .frame(height: 200)
     }
     
+    // ✅ UPDATED INSTRUCTION VIEW
+    
     private var instructionView: some View {
-        Text("Tap anywhere when you feel a pothole")
-            .font(.subheadline)
-            .foregroundColor(.secondary)
+        VStack(spacing: 6) {
+            
+            if !motion.isRecording {
+                Text("Press ▶ to start recording")
+                
+                Text("Tap 📤 to share captured data")
+                    .font(.caption)
+            } else {
+                Text("Tap anywhere when you feel a pothole")
+                
+                Text("Press ⏸ to stop recording")
+                    .font(.caption)
+            }
+            
+            // Vehicle info
+            if settings.isValid {
+                Text("\(settings.make) • \(settings.model) • \(settings.registration)")
+                    .font(.caption2)
+                    .foregroundColor(.secondary)
+            }
+        }
+        .font(.subheadline)
+        .foregroundColor(.secondary)
+        .multilineTextAlignment(.center)
     }
     
     private var flashOverlay: some View {

@@ -1,6 +1,3 @@
-
-// SettingsView.swift
-
 import SwiftUI
 
 struct SettingsView: View {
@@ -21,7 +18,6 @@ struct SettingsView: View {
                     TextField("Model", text: $settings.model)
                     
                     TextField("Registration", text: $settings.registration)
-                        // ✅ iOS 17 compliant
                         .onChange(of: settings.registration) {
                             settings.cleanRegistration()
                         }
@@ -30,9 +26,15 @@ struct SettingsView: View {
                 // MARK: - Graph
                 
                 Section(header: Text("Graph")) {
+                    
                     VStack(alignment: .leading) {
                         Text("Time Window: \(settings.graphSeconds, specifier: "%.1f")s")
                         Slider(value: $settings.graphSeconds, in: 0.5...4, step: 0.1)
+                    }
+                    
+                    VStack(alignment: .leading) {
+                        Text("Y Scale: ±\(settings.graphMaxAmplitude, specifier: "%.2f")g")
+                        Slider(value: $settings.graphMaxAmplitude, in: 0.2...2.0, step: 0.05)
                     }
                 }
                 
