@@ -9,78 +9,91 @@ struct SettingsView: View {
     
     var body: some View {
         NavigationView {
-            ScrollView {
-                VStack(spacing: 20) {
+            Form {
+                
+                // MARK: - Vehicle
+                
+                Section(header: Text("Vehicle")) {
+                    TextField("Make", text: $settings.make)
+                    TextField("Model", text: $settings.model)
                     
-                    VStack(alignment: .leading) {
-                        Text("Make")
-                        TextField("Make", text: $settings.make)
-                            .textFieldStyle(.roundedBorder)
-                    }
-                    
-                    VStack(alignment: .leading) {
-                        Text("Model")
-                        TextField("Model", text: $settings.model)
-                            .textFieldStyle(.roundedBorder)
-                    }
-                    
-                    VStack(alignment: .leading) {
-                        Text("Registration")
-                        TextField("Registration", text: $settings.registration)
-                            .textInputAutocapitalization(.characters)
-                            .textFieldStyle(.roundedBorder)
-                            .onSubmit { settings.cleanRegistration() }
-                    }
-                    
-                    // 🔥 GRAPH WINDOW SLIDER
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("Graph Window: \(settings.graphSeconds, specifier: "%.1f") seconds")
-                        
-                        Slider(
-                            value: $settings.graphSeconds,
-                            in: 0.5...4.0,
-                            step: 0.1
-                        )
-                    }
-                    
-                    Divider()
-                    
-                    Button("Delete Captured Data", role: .destructive) {
-                        showDeleteConfirm = true
-                    }
-                    .disabled(!fileExists())
+                    TextField("Registration", text: $settings.registration)
+                        // ✅ iOS 17 compliant
+                        .onChange(of: settings.registration) {
+                            settings.cleanRegistration()
+                        }
                 }
-                .padding()
+                
+                // MARK: - Graph
+                
+                Section(header: Text("Graph")) {
+                    VStack(alignment: .leading) {
+                        Text("Time Window: \(settings.graphSeconds, specifier: "%.1f")s")
+                        Slider(value: $settings.graphSeconds, in: 0.5...4, step: 0.1)
+                    }
+                }
+                
+                // MARK: - Debug
+                
+                Section(header: Text("Debug")) {
+                    Toggle("Enable Debug Logging", isOn: $settings.debugLoggingEnabled)
+                }
+                
+                // MARK: - Data
+                
+                Section(header: Text("Data")) {
+                    Button(role: .destructive) {
+                        showDeleteConfirm = true
+                    } label: {
+                        Text("Delete Captured Data")
+                    }
+                    .disabled(!hasDataFile)
+                }
             }
             .navigationTitle("Settings")
             .toolbar {
-                Button("Done") {
-                    settings.cleanRegistration()
-                    settings.saveAll()
-                    dismiss()
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button("Done") {
+                        dismiss()
+                    }
                 }
-                .disabled(!settings.isValid)
+            }
+            .alert("Delete all captured data?", isPresented: $showDeleteConfirm) {
+                Button("Delete", role: .destructive) {
+                    deleteData()
+                }
+                Button("Cancel", role: .cancel) { }
             }
         }
-        .alert("Delete all captured data?", isPresented: $showDeleteConfirm) {
-            Button("Delete", role: .destructive) {
-                deleteData()
+    }
+    
+    // MARK: - Helpers
+    
+    private var hasDataFile: Bool {
+        let url = getFileURL()
+        
+        guard FileManager.default.fileExists(atPath: url.path),
+              let size = try? Data(contentsOf: url).count else {
+            return false
+        }
+        
+        return size > 0
+    }
+    
+    private func deleteData() {
+        let url = getFileURL()
+        
+        do {
+            if FileManager.default.fileExists(atPath: url.path) {
+                try FileManager.default.removeItem(at: url)
+                log("Data file deleted")
             }
-            Button("Cancel", role: .cancel) {}
+        } catch {
+            log("Delete error:", error)
         }
     }
     
-    func fileExists() -> Bool {
-        let url = getFileURL()
-        return FileManager.default.fileExists(atPath: url.path)
-    }
-    
-    func deleteData() {
-        let url = getFileURL()
-        try? FileManager.default.removeItem(at: url)
-    }
-    
-    func getFileURL() -> URL {
+    private func getFileURL() -> URL {
         let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
         
         let reg = settings.registration.trimmingCharacters(in: .whitespacesAndNewlines)

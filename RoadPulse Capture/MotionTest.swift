@@ -15,7 +15,7 @@ class MotionTest: NSObject, ObservableObject, CLLocationManagerDelegate {
     
     private var filteredAccel: Double = 0
     
-    // MARK: - NEW: Gravity-based stability
+    // MARK: - Stability (Gravity-based)
     
     private var gravityBuffer: [Double] = []
     private let gravityWindow = 100
@@ -35,7 +35,7 @@ class MotionTest: NSObject, ObservableObject, CLLocationManagerDelegate {
     
     var settings: UserSettings?
     
-    // MARK: - State
+    // MARK: - Published State
     
     @Published var latestSamples: [Double] = []
     @Published var isStable: Bool = false
@@ -43,7 +43,7 @@ class MotionTest: NSObject, ObservableObject, CLLocationManagerDelegate {
     @Published var isRecording: Bool = false
     @Published var hasLocation: Bool = false
     
-    // MARK: - Dynamic graph window
+    // MARK: - Config
     
     private var displaySeconds: Double {
         settings?.graphSeconds ?? 2.0
@@ -76,8 +76,10 @@ class MotionTest: NSObject, ObservableObject, CLLocationManagerDelegate {
             
         case .restricted, .denied:
             hasLocation = false
+            log("Location denied")
             
         case .authorizedWhenInUse, .authorizedAlways:
+            log("Location authorized")
             manager.startUpdatingLocation()
             
         @unknown default:
@@ -98,17 +100,25 @@ class MotionTest: NSObject, ObservableObject, CLLocationManagerDelegate {
     // MARK: - Motion Updates
     
     private func startMotionUpdates() {
-        guard motionManager.isDeviceMotionAvailable else { return }
+        guard motionManager.isDeviceMotionAvailable else {
+            log("Device motion not available")
+            return
+        }
         
         motionManager.deviceMotionUpdateInterval = 1.0 / sampleRate
         
-        motionManager.startDeviceMotionUpdates(to: OperationQueue()) { motion, _ in
+        motionManager.startDeviceMotionUpdates(to: OperationQueue()) { motion, error in
+            if let error = error {
+                log("Motion error:", error)
+                return
+            }
+            
             guard let motion = motion else { return }
             
             let g = motion.gravity
             let a = motion.userAcceleration
             
-            // Vertical acceleration
+            // Project acceleration onto gravity (vertical axis)
             let rawVertical = a.x * g.x + a.y * g.y + a.z * g.z
             
             // Low-pass filter
@@ -121,7 +131,7 @@ class MotionTest: NSObject, ObservableObject, CLLocationManagerDelegate {
             
             DispatchQueue.main.async {
                 
-                // 👇 Always update stability (even if not recording)
+                // Always update stability
                 self.updateStability(gravity: g)
                 
                 guard self.isRecording else { return }
@@ -148,7 +158,7 @@ class MotionTest: NSObject, ObservableObject, CLLocationManagerDelegate {
         }
     }
     
-    // MARK: - Sample Buffer
+    // MARK: - Buffer
     
     private func addSample(_ value: Double) {
         buffer.append(value)
@@ -161,11 +171,10 @@ class MotionTest: NSObject, ObservableObject, CLLocationManagerDelegate {
         latestSamples = Array(buffer.suffix(displayCount))
     }
     
-    // MARK: - NEW Stability Logic (Gravity-based)
+    // MARK: - Stability
     
     private func updateStability(gravity: CMAcceleration) {
         
-        // Normalize gravity vector
         let mag = sqrt(gravity.x * gravity.x +
                        gravity.y * gravity.y +
                        gravity.z * gravity.z)
@@ -179,7 +188,7 @@ class MotionTest: NSObject, ObservableObject, CLLocationManagerDelegate {
         let ny = gravity.y / mag
         let nz = gravity.z / mag
         
-        // Convert to angle relative to vertical
+        // Angle from vertical
         let angle = atan2(sqrt(nx * nx + ny * ny), nz)
         
         gravityBuffer.append(angle)
@@ -208,7 +217,7 @@ class MotionTest: NSObject, ObservableObject, CLLocationManagerDelegate {
         } / Double(values.count)
     }
     
-    // MARK: - Pothole Capture
+    // MARK: - Pothole Detection
     
     func markPothole() {
         guard isRecording else { return }
@@ -223,11 +232,11 @@ class MotionTest: NSObject, ObservableObject, CLLocationManagerDelegate {
         
         SoundPlayer.shared.play()
         
-        let pre = Array(buffer.suffix(300))
-        latestSamples = pre
+        let window = Array(buffer.suffix(300))
+        latestSamples = window
         
         DispatchQueue.global().async {
-            self.saveEvent(pre, type: "pothole")
+            self.saveEvent(window, type: "pothole")
         }
     }
     
@@ -237,7 +246,6 @@ class MotionTest: NSObject, ObservableObject, CLLocationManagerDelegate {
         guard let location = currentLocation else { return }
         
         let timestamp = Int(Date().timeIntervalSince1970)
-        
         let scaled = samples.map { Int($0 * 1000) }
         
         let json: [String: Any] = [
@@ -252,7 +260,10 @@ class MotionTest: NSObject, ObservableObject, CLLocationManagerDelegate {
         ]
         
         guard let data = try? JSONSerialization.data(withJSONObject: json),
-              let line = String(data: data, encoding: .utf8) else { return }
+              let line = String(data: data, encoding: .utf8) else {
+            log("JSON encoding failed")
+            return
+        }
         
         let url = getFileURL()
         let lineData = (line + "\n").data(using: .utf8)!
@@ -267,7 +278,7 @@ class MotionTest: NSObject, ObservableObject, CLLocationManagerDelegate {
                 try lineData.write(to: url, options: .atomic)
             }
         } catch {
-            print("❌ Write error:", error)
+            log("Write error:", error)
         }
     }
     

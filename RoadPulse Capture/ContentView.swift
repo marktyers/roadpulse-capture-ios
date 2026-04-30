@@ -36,11 +36,8 @@ struct ContentView: View {
             VStack(spacing: 20) {
                 
                 headerView
-                
                 statusView
-                
                 graphView
-                
                 instructionView
                 
                 Spacer()
@@ -54,18 +51,25 @@ struct ContentView: View {
         }
         
         .contentShape(Rectangle())
-        .onTapGesture {
-            handleTap()
-        }
+        
+        .onTapGesture { handleTap() }
+        
         .onAppear {
             handleAppear()
+            LogConfig.isEnabled = settings.debugLoggingEnabled
         }
-        .onDisappear {
-            handleDisappear()
+        
+        // ✅ iOS 17 compliant
+        .onChange(of: settings.debugLoggingEnabled) { _, newValue in
+            LogConfig.isEnabled = newValue
         }
+        
+        .onDisappear { handleDisappear() }
+        
         .sheet(isPresented: $showSettings) {
             settingsSheet
         }
+        
         .sheet(isPresented: $showShare) {
             shareSheet
         }
@@ -85,7 +89,6 @@ struct ContentView: View {
             
             Spacer()
             
-            // ▶️ ⏸ Recording toggle
             Button {
                 motion.isRecording.toggle()
             } label: {
@@ -94,16 +97,16 @@ struct ContentView: View {
                     .foregroundColor(motion.isRecording ? .red : .green)
             }
             
-            // 📤 Share button (NEW)
             Button {
                 handleExport()
             } label: {
                 Image(systemName: "square.and.arrow.up")
                     .font(.title2)
                     .padding(10)
+                    .foregroundColor(hasExportData ? .primary : .gray)
             }
+            .disabled(!hasExportData)
             
-            // ⚙️ Settings
             Button {
                 showSettings = true
             } label: {
@@ -194,17 +197,26 @@ struct ContentView: View {
     private func handleExport() {
         let url = getFileURL()
         
-        if FileManager.default.fileExists(atPath: url.path),
-           let size = try? Data(contentsOf: url).count,
-           size > 0 {
+        if hasExportData {
             shareURL = url
             showShare = true
         } else {
-            print("❌ No data to export")
+            log("No data to export")
         }
     }
     
     // MARK: - Helpers
+    
+    private var hasExportData: Bool {
+        let url = getFileURL()
+        
+        guard FileManager.default.fileExists(atPath: url.path),
+              let size = try? Data(contentsOf: url).count else {
+            return false
+        }
+        
+        return size > 0
+    }
     
     private func getFileURL() -> URL {
         let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
@@ -214,19 +226,4 @@ struct ContentView: View {
         
         return docs.appendingPathComponent(filename)
     }
-}
-
-#Preview {
-    let motion = MotionTest(isPreview: true)
-    motion.latestSamples = (0..<200).map { _ in Double.random(in: -0.3...0.3) }
-    motion.isStable = true
-    motion.isRecording = true
-    motion.hasLocation = true
-    
-    let settings = UserSettings()
-    settings.make = "Tesla"
-    settings.model = "Model 3"
-    settings.registration = "AF70XGG"
-    
-    return ContentView(motion: motion, settings: settings)
 }
