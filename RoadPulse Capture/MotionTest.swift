@@ -5,8 +5,9 @@ import CoreLocation
 
 class MotionTest: NSObject, ObservableObject, CLLocationManagerDelegate {
     
-    private let motionManager = CMMotionManager()
+    // MARK: - Motion
     
+    private let motionManager = CMMotionManager()
     private let sampleRate = 100.0
     
     private var buffer: [Double] = []
@@ -14,16 +15,27 @@ class MotionTest: NSObject, ObservableObject, CLLocationManagerDelegate {
     
     private var filteredAccel: Double = 0
     
-    private var stabilityBuffer: [Double] = []
-    private let stabilityWindow = 50
+    // MARK: - NEW: Gravity-based stability
+    
+    private var gravityBuffer: [Double] = []
+    private let gravityWindow = 100
+    private let gravityVarianceThreshold = 0.0005
+    
+    // MARK: - Location
     
     private let locationManager = CLLocationManager()
     private var currentLocation: CLLocation?
     
+    // MARK: - Timing
+    
     private var lastNormalSave: TimeInterval = 0
     private var lastPotholeTime: TimeInterval = 0
     
+    // MARK: - External
+    
     var settings: UserSettings?
+    
+    // MARK: - State
     
     @Published var latestSamples: [Double] = []
     @Published var isStable: Bool = false
@@ -31,9 +43,13 @@ class MotionTest: NSObject, ObservableObject, CLLocationManagerDelegate {
     @Published var isRecording: Bool = false
     @Published var hasLocation: Bool = false
     
+    // MARK: - Dynamic graph window
+    
     private var displaySeconds: Double {
         settings?.graphSeconds ?? 2.0
     }
+    
+    // MARK: - Init
     
     init(isPreview: Bool = false) {
         super.init()
@@ -55,16 +71,13 @@ class MotionTest: NSObject, ObservableObject, CLLocationManagerDelegate {
     
     func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
         switch manager.authorizationStatus {
-            
         case .notDetermined:
             manager.requestWhenInUseAuthorization()
             
         case .restricted, .denied:
-            print("❌ Location denied")
             hasLocation = false
             
         case .authorizedWhenInUse, .authorizedAlways:
-            print("✅ Location authorized")
             manager.startUpdatingLocation()
             
         @unknown default:
@@ -82,7 +95,7 @@ class MotionTest: NSObject, ObservableObject, CLLocationManagerDelegate {
         }
     }
     
-    // MARK: - Motion
+    // MARK: - Motion Updates
     
     private func startMotionUpdates() {
         guard motionManager.isDeviceMotionAvailable else { return }
@@ -95,8 +108,10 @@ class MotionTest: NSObject, ObservableObject, CLLocationManagerDelegate {
             let g = motion.gravity
             let a = motion.userAcceleration
             
+            // Vertical acceleration
             let rawVertical = a.x * g.x + a.y * g.y + a.z * g.z
             
+            // Low-pass filter
             let alpha = 0.2
             self.filteredAccel = self.filteredAccel * (1 - alpha) + rawVertical * alpha
             
@@ -106,12 +121,15 @@ class MotionTest: NSObject, ObservableObject, CLLocationManagerDelegate {
             
             DispatchQueue.main.async {
                 
+                // 👇 Always update stability (even if not recording)
+                self.updateStability(gravity: g)
+                
                 guard self.isRecording else { return }
                 guard self.hasLocation else { return }
                 
                 self.addSample(vertical)
-                self.updateStability(vertical)
                 
+                // Normal data capture
                 let exclusionWindow = 2.0
                 
                 if self.isStable &&
@@ -130,6 +148,8 @@ class MotionTest: NSObject, ObservableObject, CLLocationManagerDelegate {
         }
     }
     
+    // MARK: - Sample Buffer
+    
     private func addSample(_ value: Double) {
         buffer.append(value)
         
@@ -141,19 +161,41 @@ class MotionTest: NSObject, ObservableObject, CLLocationManagerDelegate {
         latestSamples = Array(buffer.suffix(displayCount))
     }
     
-    private func updateStability(_ value: Double) {
-        stabilityBuffer.append(value)
+    // MARK: - NEW Stability Logic (Gravity-based)
+    
+    private func updateStability(gravity: CMAcceleration) {
         
-        if stabilityBuffer.count > stabilityWindow {
-            stabilityBuffer.removeFirst()
+        // Normalize gravity vector
+        let mag = sqrt(gravity.x * gravity.x +
+                       gravity.y * gravity.y +
+                       gravity.z * gravity.z)
+        
+        guard mag > 0 else {
+            isStable = false
+            return
         }
         
-        let variance = calculateVariance(stabilityBuffer)
+        let nx = gravity.x / mag
+        let ny = gravity.y / mag
+        let nz = gravity.z / mag
         
-        let isLowAccel = abs(value) < 0.02
-        let isLowVariance = variance < 0.0005
+        // Convert to angle relative to vertical
+        let angle = atan2(sqrt(nx * nx + ny * ny), nz)
         
-        isStable = isLowAccel && isLowVariance
+        gravityBuffer.append(angle)
+        
+        if gravityBuffer.count > gravityWindow {
+            gravityBuffer.removeFirst()
+        }
+        
+        guard gravityBuffer.count == gravityWindow else {
+            isStable = false
+            return
+        }
+        
+        let variance = calculateVariance(gravityBuffer)
+        
+        isStable = variance < gravityVarianceThreshold
     }
     
     private func calculateVariance(_ values: [Double]) -> Double {
